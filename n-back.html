@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Letter N-Back</title>
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; text-align: center; color: #1b1b2f; background: #fff; }
+  #letter { font-size: 7rem; font-weight: 700; height: 10rem; line-height: 10rem; }
+  button, select { font: inherit; padding: .6rem 1.2rem; margin: .3rem; }
+  #match { min-width: 12rem; font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>Letter N-Back</h1>
+<p>Press <b>Match</b> (or the space bar) when the letter is the same as the one N turns earlier.</p>
+<label>N <select id="n"><option>1</option><option selected>2</option><option>3</option></select></label>
+<label>Pace <select id="pace"><option value="3500">Slow</option><option value="2500" selected>Normal</option><option value="1800">Fast</option></select></label>
+<button id="start">Start</button>
+<div id="letter" aria-live="assertive"></div>
+<button id="match" disabled>Match</button>
+<p id="status" role="status"></p>
+<script>
+const LETTERS = 'BFKLMQRT';
+const TURNS = 20;
+
+// About 30% of the scorable turns are matches. No accidental matches elsewhere.
+function makeSequence(n, turns = TURNS, random = Math.random) {
+  const scorable = Array.from({ length: turns - n }, (_, i) => i + n);
+  for (let i = scorable.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [scorable[i], scorable[j]] = [scorable[j], scorable[i]];
+  }
+  const targets = new Set(scorable.slice(0, Math.round(scorable.length * 0.3)));
+  const seq = [];
+  for (let i = 0; i < turns; i++) {
+    if (targets.has(i)) { seq.push(seq[i - n]); continue; }
+    const pool = [...LETTERS].filter((l) => i < n || l !== seq[i - n]);
+    seq.push(pool[Math.floor(random() * pool.length)]);
+  }
+  return seq;
+}
+
+function score(seq, n, pressed) {
+  const s = { hits: 0, missed: 0, falseAlarms: 0, correct: 0, total: seq.length - n };
+  for (let i = n; i < seq.length; i++) {
+    const match = seq[i] === seq[i - n], press = pressed.has(i);
+    if (match && press) s.hits++;
+    if (match && !press) s.missed++;
+    if (!match && press) s.falseAlarms++;
+    if (match === press) s.correct++;
+  }
+  return s;
+}
+
+const $ = (id) => document.getElementById(id);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let turn = -1, pressed = new Set();
+
+function press() {
+  if (turn < 0 || $('match').disabled) return;
+  pressed.add(turn);
+  $('match').disabled = true;
+}
+
+async function play() {
+  const n = Number($('n').value), pace = Number($('pace').value), seq = makeSequence(n);
+  pressed = new Set();
+  for (const id of ['start', 'n', 'pace']) $(id).disabled = true;
+  for (turn = 0; turn < seq.length; turn++) {
+    $('letter').textContent = seq[turn];
+    $('match').disabled = turn < n;
+    $('status').textContent = turn < n ? 'Just remember this one.' : `Turn ${turn + 1} of ${seq.length}`;
+    await wait(pace * 0.7);
+    $('letter').textContent = '';
+    await wait(pace * 0.3);
+  }
+  turn = -1;
+  $('match').disabled = true;
+  for (const id of ['start', 'n', 'pace']) $(id).disabled = false;
+  const s = score(seq, n, pressed), pct = Math.round((100 * s.correct) / s.total);
+  const next = pct >= 80 && n < 3 ? `Try N = ${n + 1}.` : pct < 50 && n > 1 ? `Try N = ${n - 1}.` : 'Same level next time.';
+  $('status').textContent = `${pct}% correct: ${s.hits} found, ${s.missed} missed, ${s.falseAlarms} false alarms. ${next}`;
+}
+
+$('start').addEventListener('click', play);
+$('match').addEventListener('click', press);
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && turn >= 0) { e.preventDefault(); if (!e.repeat) press(); }
+});
+</script>
+</body>
+</html>
